@@ -1,0 +1,19 @@
+{
+  "name": "Lift Logger",
+  "short_name": "Lift Logger",
+  "description": "A mobile-friendly workout and bodyweight logger.",
+  "start_url": "./logger.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1218",
+  "theme_color": "#0f1218",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
