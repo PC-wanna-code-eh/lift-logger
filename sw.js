@@ -1,4 +1,4 @@
-const CACHE = 'lift-logger-v1';
+const CACHE = 'lift-logger-v2';
 const ASSETS = ['./', './logger.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {
