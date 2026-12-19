@@ -44,6 +44,16 @@ svg{width:100%;height:auto;display:block}
 .chk{display:flex;gap:12px;align-items:center;min-height:52px}.chk input{width:28px;min-height:28px;flex:none}
 .bar{height:8px;background:#222a38;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
 .big{font-family:'Barlow Condensed',sans-serif;font-size:34px;font-weight:700}
+.split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.split-item b{display:block}
+.backup-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.backup-actions button{width:100%;min-height:48px;padding:0 10px;font-size:15px}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.calhead{color:var(--mut);font-size:13px;padding:5px 0}
+.calday{position:relative;min-height:44px;padding:0;border-radius:10px}
+.calday.has-workout:after{content:'';position:absolute;bottom:4px;left:50%;width:5px;height:5px;border-radius:50%;background:var(--ok);transform:translateX(-50%)}
+.calday.selected{background:var(--ac);color:#06121f;border-color:var(--ac);font-weight:600}
+.calday.selected.has-workout:after{background:#06121f}
 .x{min-height:40px;font-size:13px;padding:0 10px;color:var(--bad)}
 ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
 </style></head><body>
@@ -60,15 +70,18 @@ const T=[['bench','Flat bench press','Chest','chest','bb',8,12],['incl','Incline
 .map(a=>({id:a[0],name:a[1],grp:a[2],day:a[3],type:a[4],lo:a[5],hi:a[6],step:{bb:2.5,db:2,cable:1,bw:2.5,mach:5}[a[4]]}));
 const EX=id=>T.find(e=>e.id===id);
 const DAYS={chest:'Chest',back:'Back',shoulders:'Shoulders',arms:'Arms',abs:'Abs'};
-let S={logs:[],bw:[],chk:{},done:{},tab:'log',day:null,sel:null,hx:'all',arm:null,sh:null};
+let S={logs:[],bw:[],chk:{},done:{},tab:'log',day:null,sel:null,hx:'all',progEx:null,progMetric:'weight',calMonth:null,calDate:null,arm:null,sh:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem('ll1')||'{}'))}catch(e){}
 S.done=S.done||{};
 const persist=()=>{try{localStorage.setItem('ll1',JSON.stringify({logs:S.logs,bw:S.bw,chk:S.chk,done:S.done}))}catch(e){}};
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const today=()=>ymd(new Date());
+S.calMonth=S.calMonth||today().slice(0,7)+'-01';
+S.calDate=S.calDate||today();
 const wk=s=>{const d=new Date(s+'T00:00');d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)};
 const addD=(s,n)=>{const d=new Date(s+'T00:00');d.setDate(d.getDate()+n);return ymd(d)};
+const moveMonth=(s,n)=>{const [y,m]=s.split('-').map(Number);return ymd(new Date(y,m-1+n,1))};
 const sd=s=>{const d=new Date(s+'T00:00');return d.getDate()+'/'+(d.getMonth()+1)};
 const fmt=n=>String(+(+n).toFixed(2));
 const sum=a=>a.reduce((x,y)=>x+y,0);
@@ -133,14 +146,39 @@ function viewHist(){
  return h;
 }
 
+function viewCalendar(){
+ const [year,month]=S.calMonth.split('-').map(Number),first=new Date(year,month-1,1),count=new Date(year,month,0).getDate();
+ const active=new Set([...S.logs.map(l=>l.date),...Object.keys(S.done).filter(d=>Object.values(S.done[d]||{}).some(Boolean))]);
+ let h=`<h1>Calendar</h1><div class="row sp" style="margin-top:12px"><button data-a="cal-prev" aria-label="Previous month">‹</button><h2 style="margin:0">${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button data-a="cal-next" aria-label="Next month">›</button></div><div class="calgrid" style="margin-top:12px">`;
+ ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d=>h+=`<div class="calhead">${d}</div>`);
+ for(let i=0;i<first.getDay();i++)h+='<div></div>';
+ for(let day=1;day<=count;day++){
+  const date=ymd(new Date(year,month-1,day)),classes=['calday',active.has(date)?'has-workout':'',date===S.calDate?'selected':''].filter(Boolean).join(' ');
+  h+=`<button class="${classes}" data-a="cal-date" data-v="${date}" aria-label="${date}">${day}</button>`;
+ }
+ h+='</div><p class="m">Dots mark days with logged or completed workouts.</p>';
+ const logs=S.logs.filter(l=>l.date===S.calDate).sort((a,b)=>T.findIndex(e=>e.id===a.ex)-T.findIndex(e=>e.id===b.ex));
+ const isDone=Object.values(S.done[S.calDate]||{}).some(Boolean);
+ h+=`<div class="card"><h3>${new Date(S.calDate+'T00:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</h3>`;
+ if(isDone)h+='<p class="done">Workout complete</p>';
+ if(logs.length)logs.forEach(l=>{const e=EX(l.ex);h+=`<p><b>${e.name}</b><br><span class="m">${weightsText(e,l)} · ${l.reps.join(' / ')} reps</span></p>`});
+ else if(!isDone)h+='<p class="m">No workout logged for this day.</p>';
+ h+='</div>';
+ return h;
+}
+
 function wkAvgs(){const g={};S.bw.forEach(b=>{(g[wk(b.date)]=g[wk(b.date)]||[]).push(b.kg)});return Object.keys(g).sort().map(k=>({k,v:avg(g[k])}))}
 
 function viewProg(){
  const wa=wkAvgs(),last=S.bw.slice().sort((a,b)=>a.date<b.date?1:-1)[0];
  let h=`<h1>Progress</h1><div class="card"><h3>Morning bodyweight</h3><p class="m">Weigh yourself after the toilet, before food. Weekly average is what counts.</p><div class="row"><input id="bwk" type="number" inputmode="decimal" step="0.1" placeholder="kg" value="${last?last.kg:''}" aria-label="Bodyweight in kg"><button class="pri" style="width:auto;flex:none" data-a="bw">Save</button></div>`;
  if(wa.length){const c=wa[wa.length-1],p=wa[wa.length-2];h+=`<p class="m" style="margin-top:10px">This week’s average</p><div class="big">${c.v.toFixed(1)} kg${p?` <span class="m" style="font-size:16px">${c.v-p.v<=0?'▼':'▲'} ${Math.abs(c.v-p.v).toFixed(2)} vs last week</span>`:''}</div>`}
- h+=chart(wa.map(w=>({x:sd(w.k),y:+w.v.toFixed(2)})),'Weekly average (kg)','#6cb8ff')+`</div><h2>Lifts</h2>`;
+ h+=chart(wa.map(w=>({x:sd(w.k),y:+w.v.toFixed(2)})),'Weekly average (kg)','#6cb8ff')+`</div>`;
  const done=T.filter(e=>logsFor(e.id).length);
+ const exId=S.progEx&&T.some(e=>e.id===S.progEx)?S.progEx:(done[0]||T[0]).id;
+ const ex=EX(exId),metric=S.progMetric==='reps'?'reps':'weight',L=logsFor(exId);
+ const points=L.map(x=>({x:sd(x.date),y:metric==='reps'?+avg(x.reps).toFixed(1):Math.max(...setWeights(x))}));
+ h+=`<div class="card"><h3>Lift progression</h3><p class="m">Track your top set weight or average reps over time.</p><select data-a="prog-ex" aria-label="Exercise to graph">${T.map(e=>`<option value="${e.id}" ${e.id===exId?'selected':''}>${e.name}</option>`).join('')}</select><select data-a="prog-metric" aria-label="Progression metric"><option value="weight" ${metric==='weight'?'selected':''}>Top set weight (kg)</option><option value="reps" ${metric==='reps'?'selected':''}>Average reps per set</option></select>${chart(points,metric==='reps'?'Average reps per set':ex.type==='bw'?'Added weight (kg)':'Top set weight (kg)',metric==='reps'?'#ffb347':'#6cb8ff')}</div><h2>Lifts</h2>`;
  if(!done.length)h+='<div class="card m">Your lift charts appear here after you log.</div>';
  done.forEach(e=>{
   const L=logsFor(e.id),l=L[L.length-1],o=S.sel===e.id;
@@ -152,26 +190,43 @@ function viewProg(){
 }
 
 function viewPlan(){
- const t=today(),w=wk(t),pw=addD(w,-7),c=S.chk[w]||{};
- const inW=s=>wk(s)===w;
- const prog=T.filter(e=>{const L=logsFor(e.id),cur=L.filter(l=>inW(l.date)),old=L.filter(l=>l.date<w);if(!cur.length)return false;const b=cur.reduce((x,y)=>beat(y,x)?y:x);return old.length&&beat(b,old[old.length-1])});
- const sess=new Set(S.logs.filter(l=>inW(l.date)).map(l=>l.date)).size;
- const a=wkAvgs(),cur=a.find(x=>x.k===w),prv=a.find(x=>x.k===pw);
- const liftOk=prog.length>0,wtOk=cur&&prv?cur.v<prv.v:null;
- const items=[[liftOk,'Lifts went up',prog.length?prog.length+' exercise'+(prog.length>1?'s':'')+' progressed':'No progress logged yet'],[sess>=4,'4 workouts done',sess+' of 4 this week'],[wtOk,'Weekly average weight down',cur&&prv?cur.v.toFixed(2)+' vs '+prv.v.toFixed(2)+' kg':'Needs weigh-ins in 2 weeks']];
- const man=[['protein','Hit protein most days'],['steps','Hit steps most days'],['sleep','Slept 7 to 9 hours most nights']];
- const pts=items.filter(i=>i[0]).length+man.filter(m=>c[m[0]]).length;
- const bw=S.bw.slice().sort((x,y)=>x.date<y.date?1:-1)[0];
- let h=`<h1>Plan</h1><div class="card"><h3>Weekly check-in</h3><p class="m">Week of ${sd(w)}. Score ${pts} of 6. Aim for 5 or more.</p><div class="bar"><i style="width:${pts/6*100}%"></i></div>`;
- items.forEach(i=>h+=`<div class="chk"><span style="font-size:22px">${i[0]?'✅':i[0]===null?'➖':'⬜'}</span><div><b>${i[1]}</b><div class="m">${i[2]}</div></div></div>`);
- man.forEach(m=>h+=`<label class="chk"><input type="checkbox" data-a="chk" data-v="${m[0]}" ${c[m[0]]?'checked':''}><b>${m[1]}</b></label>`);
- h+=`</div><h2>The framework: Lift, Fuel, Move, Rest</h2><p class="m">Four numbers. Hit them most days and the physique follows. Nothing else to think about.</p>
- <div class="card"><h3>Lift: double progression</h3><ul><li>Stay in the rep range. Add 1 rep per set each session.</li><li>Hit the top reps on every set, then add weight and drop back to the bottom.</li><li>Add about 2.5 kg for barbells, 1 to 2 kg for dumbbells and cables.</li><li>Stuck 2 sessions in a row: hold the weight or drop about 10%.</li><li>Ranges: 8 to 12 for most lifts, 12 to 15 for lateral raise, rear delt fly and chest fly.</li></ul></div>
- <div class="card"><h3>Fuel</h3><ul><li>Eat about 300 to 500 kcal below maintenance.</li><li>Aim to lose 0.25 to 0.5 kg per week.</li><li>Protein: 1.6 to 2.2 g per kg of bodyweight${bw?' → <b>'+Math.round(bw.kg*1.6)+' to '+Math.round(bw.kg*2.2)+' g a day</b> at '+bw.kg+' kg':' (log your weight to see your number)'}.</li><li>Losing faster than 0.5 kg a week? Eat a little more to protect muscle.</li></ul></div>
- <div class="card"><h3>Move</h3><p style="margin:4px 0">Walk 8,000 to 10,000 steps a day. It burns fat without hurting your recovery.</p></div>
- <div class="card"><h3>Rest</h3><p style="margin:4px 0">Sleep 7 to 9 hours. Muscle is built and fat is lost on a rested body.</p></div>
- <div class="card"><h3>Weekly split: Chest, Back, Shoulders, Arms</h3><p class="m">Rotate through each session, with rest days as needed.</p><b>Chest:</b> flat bench, incline bench, chest fly.<br><br><b>Back:</b> pull ups, bent over row, lat pulldown, cable row, seated cable row.<br><br><b>Shoulders:</b> overhead press, lateral raise, rear delt fly.<br><br><b>Arms:</b> tricep pushdown, single arm tricep extension, standing curl, incline curl.<br><br><b>Optional abs (2 times a week):</b> hanging knee raises, cable crunches. Add them at the end of any session.<p class="m">Visible abs come from body fat dropping. Train them, but let the Fuel numbers do the reveal.</p></div>`;
- return h;
+ return `<h1>Plan</h1>
+ <div class="card"><h2>Lift</h2><div class="split-grid">
+ <div class="split-item"><b>Chest</b><div class="m">Flat bench · Incline bench · Chest fly</div></div>
+ <div class="split-item"><b>Back</b><div class="m">Bent-over row · Lat pulldown</div></div>
+ <div class="split-item"><b>Shoulders</b><div class="m">Overhead press · Rear delt fly · Lateral raise</div></div>
+ <div class="split-item"><b>Arms</b><div class="m">Pushdown · Tricep extensions · DB curls · EZ-bar curl</div></div>
+ </div><p class="m">Abs (optional): Hanging knee raises · Cable crunches</p></div>
+ <div class="card"><h2>Progression</h2><p>Stay in the exercise’s rep range and add reps over time.</p><p class="m">When every set reaches the top of the range, add weight and build the reps again.</p></div>
+ <div class="card"><h2>Food</h2><div class="big">2200 Calories</div><p><b>Protein goal</b> · 140g/day</p></div>
+ <div class="card"><div class="row sp"><div><h2>Backup</h2><p class="m">Export or restore your training data.</p></div><span class="tag">JSON</span></div>
+ <div class="backup-actions"><button class="pri" data-a="backup">Export backup</button><button data-a="import">Import JSON</button></div>
+ <input id="backup-file" type="file" accept=".json,application/json" hidden>
+ <p class="m">Importing replaces data on this device.</p>${S.backupMsg?`<p class="m">${S.backupMsg}</p>`:''}</div>`;
+}
+
+function isRecord(value){return value!==null&&typeof value==='object'&&!Array.isArray(value)}
+function validDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)}
+function validBackup(backup){
+ const data=backup?.data;
+ return backup?.format==='lift-logger-backup'&&backup.version===1&&isRecord(data)&&
+  Array.isArray(data.logs)&&data.logs.every(l=>isRecord(l)&&Number.isFinite(l.id)&&EX(l.ex)&&validDate(l.date)&&
+   Array.isArray(l.reps)&&l.reps.length>0&&l.reps.every(r=>Number.isFinite(r)&&r>0)&&Number.isFinite(l.w??0)&&
+   (l.weights===undefined||(Array.isArray(l.weights)&&l.weights.every(w=>Number.isFinite(w)&&w>=0))))&&
+  Array.isArray(data.bw)&&data.bw.every(b=>isRecord(b)&&validDate(b.date)&&Number.isFinite(b.kg))&&
+  (data.chk===undefined||isRecord(data.chk))&&(data.done===undefined||isRecord(data.done));
+}
+async function importBackupFile(file){
+ let text;
+ try{text=await file.text()}catch(e){S.backupMsg='Could not read that file.';render();return}
+ let backup;
+ try{backup=JSON.parse(text)}catch(e){S.backupMsg='That file is not valid JSON.';render();return}
+ if(!validBackup(backup)){S.backupMsg='This file is not a Lift Logger backup.';render();return}
+ if(!confirm('Importing this backup will replace the training data currently stored on this device. Continue?'))return;
+ S.logs=backup.data.logs;S.bw=backup.data.bw;S.chk=backup.data.chk||{};S.done=backup.data.done||{};
+ persist();
+ S.backupMsg='Backup imported.';
+ render();
 }
 
 function drawSheet(){
@@ -192,8 +247,8 @@ function drawSheet(){
 }
 
 function render(){
- $('#app').innerHTML={log:viewLog,hist:viewHist,prog:viewProg,plan:viewPlan}[S.tab]();
- $('#nav').innerHTML=[['log','Log'],['hist','History'],['prog','Progress'],['plan','Plan']].map(t=>`<button class="${S.tab===t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('');
+ $('#app').innerHTML={log:viewLog,hist:viewHist,calendar:viewCalendar,prog:viewProg,plan:viewPlan}[S.tab]();
+ $('#nav').innerHTML=[['log','Log'],['hist','History'],['calendar','Calendar'],['prog','Progress'],['plan','Plan']].map(t=>`<button class="${S.tab===t[0]?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('');
 }
 function readSheet(){const s=S.sh,d=$('#fd');if(!s||s.saved)return;s.date=d.value||today();document.querySelectorAll('[data-wi]').forEach(i=>{while(s.weights.length<=+i.dataset.wi)s.weights.push(0);s.weights[+i.dataset.wi]=parseFloat(i.value)||0});document.querySelectorAll('[data-i]').forEach(i=>s.reps[+i.dataset.i]=parseInt(i.value)||0)}
 
@@ -202,6 +257,9 @@ document.addEventListener('click',ev=>{
  const a=b.dataset.a,v=b.dataset.v;
  if(a==='tab'){S.tab=v;scrollTo(0,0);render()}
  else if(a==='day'){S.day=v;render()}
+ else if(a==='cal-prev'||a==='cal-next'){S.calMonth=moveMonth(S.calMonth,a==='cal-prev'?-1:1);S.calDate=S.calMonth;render()}
+ else if(a==='cal-date'){S.calDate=v;render()}
+ else if(a==='import')$('#backup-file').click()
  else if(a==='sel'){S.sel=S.sel===v?null:v;render()}
  else if(a==='open'){const e=EX(v),p=plan(e);const reps=p.reps||[e.lo,e.lo,e.lo];S.sh={id:v,w:p.w||0,weights:(p.weights||Array(reps.length).fill(p.w||0)).slice(0,reps.length),reps,date:today()};drawSheet()}
  else if(a==='close'){S.sh=null;drawSheet();render()}
@@ -213,11 +271,24 @@ document.addEventListener('click',ev=>{
   S.sh={...s,reps,saved:true,up:prev?beat(ent,prev):false};drawSheet()}
  else if(a==='del'){if(S.arm===+v){S.logs=S.logs.filter(l=>l.id!==+v);S.arm=null;persist()}else S.arm=+v;render()}
  else if(a==='bw'){const k=parseFloat($('#bwk').value);if(!(k>20&&k<400))return;const t=today();S.bw=S.bw.filter(x=>x.date!==t);S.bw.push({date:t,kg:k});persist();render()}
+ else if(a==='backup'){
+  const contents={format:'lift-logger-backup',version:1,exportedAt:new Date().toISOString(),data:{logs:S.logs,bw:S.bw,chk:S.chk,done:S.done}};
+  const blob=new Blob([JSON.stringify(contents,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=`lift-logger-backup-${today()}.json`;
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  S.backupMsg='Download started. Check your browser’s downloads.';
+  render();
+ }
 });
-document.addEventListener('change',ev=>{
+document.addEventListener('change',async ev=>{
  const t=ev.target,a=t.dataset.a;
  if(a==='hx'){S.hx=t.value;render()}
+ else if(a==='prog-ex'){S.progEx=t.value;render()}
+ else if(a==='prog-metric'){S.progMetric=t.value;render()}
  else if(a==='chk'){const w=wk(today());S.chk[w]=S.chk[w]||{};S.chk[w][t.dataset.v]=t.checked;persist();render()}
+ else if(t.id==='backup-file'&&t.files?.[0]){await importBackupFile(t.files[0]);t.value=''}
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
